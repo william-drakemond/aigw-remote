@@ -3005,6 +3005,12 @@ impl Connection<'_> {
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn try_start_cm_ipc(&mut self) {
+        // Headless AIGWRemote plugin: no local --cm UI process; skip CM IPC so connections never time out after 6s.
+        #[cfg(not(feature = "flutter"))]
+        {
+            self.start_cm_ipc_para.take();
+            return;
+        }
         if let Some(p) = self.start_cm_ipc_para.take() {
             tokio::spawn(async move {
                 #[cfg(windows)]
