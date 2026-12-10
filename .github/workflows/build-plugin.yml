@@ -1,0 +1,71 @@
+name: Build AIGWRemote Headless Plugin
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - aigw-plugin
+
+env:
+  RUST_VERSION: "1.75"
+  LLVM_VERSION: "15.0.6"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  PLUGIN_VERSION: "1.5.5-aigw.1"
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install LLVM and Clang
+        uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: ${{ env.LLVM_VERSION }}
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-pc-windows-msvc
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgDirectory: C:\vcpkg
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+
+      - name: Install vcpkg dependencies
+        shell: bash
+        env:
+          VCPKG_DEFAULT_HOST_TRIPLET: x64-windows-static
+        run: |
+          $VCPKG_ROOT/vcpkg install --triplet x64-windows-static --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Build headless Windows x64 plugin
+        shell: bash
+        env:
+          VCPKG_ROOT: C:/vcpkg
+          AIGW_RENDEZVOUS_SERVER: ${{ secrets.AIGW_RENDEZVOUS_SERVER }}
+          AIGW_RELAY_SERVER: ${{ secrets.AIGW_RELAY_SERVER }}
+          AIGW_RS_PUB_KEY: ${{ secrets.AIGW_RS_PUB_KEY }}
+        run: |
+          python3 res/inline-sciter.py
+          cargo build --locked --features inline,vram,hwcodec --release --bin rustdesk
+          mkdir -p ./dist
+          cp ./target/release/rustdesk.exe "./dist/aigw-remote-${PLUGIN_VERSION}-win-x64.exe"
+          sha256sum "./dist/aigw-remote-${PLUGIN_VERSION}-win-x64.exe" > "./dist/aigw-remote-${PLUGIN_VERSION}-win-x64.exe.sha256"
+          cat "./dist/aigw-remote-${PLUGIN_VERSION}-win-x64.exe.sha256"
+          ls -lh ./dist
+
+      - name: Upload plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aigw-remote-win-x64
+          path: |
+            ./dist/aigw-remote-${{ env.PLUGIN_VERSION }}-win-x64.exe
+            ./dist/aigw-remote-${{ env.PLUGIN_VERSION }}-win-x64.exe.sha256
+          if-no-files-found: error

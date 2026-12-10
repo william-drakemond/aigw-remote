@@ -29,8 +29,9 @@ fn main() -> std::process::ExitCode {
     // Preserve command failures, notably verified macOS offline update failures,
     // as a non-zero process exit status for CLI callers.
     let exit_code = match crate::core_main::core_main() {
-        Some(crate::core_main::CoreMainAction::StartUi(mut args)) => {
-            ui::start(&mut args);
+        Some(crate::core_main::CoreMainAction::StartUi(_args)) => {
+            // Headless plugin build: UI/login is intentionally disabled; managed by AI Risk Guard.
+            eprintln!("AIGWRemote is a headless service plugin managed by AI Risk Guard.");
             std::process::ExitCode::SUCCESS
         }
         Some(crate::core_main::CoreMainAction::ExitFailure(err)) => {
