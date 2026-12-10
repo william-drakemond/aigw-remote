@@ -2555,6 +2555,7 @@ fn apply_aigw_plugin_defaults() {
         ("enable-clipboard", "Y"),
         ("enable-keyboard", "Y"),
         ("hide-tray", "Y"),
+        ("allow-hide-cm", "Y"),
         ("stop-service", "N"),
     ] {
         obj.insert(k.to_owned(), serde_json::Value::String(v.to_owned()));
