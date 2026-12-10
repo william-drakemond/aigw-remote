@@ -1,0 +1,112 @@
+name: Build AIGWViewer Plugin (macOS arm64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - aigw-plugin
+    paths:
+      - '.github/workflows/build-viewer.yml'
+      - 'src/common.rs'
+
+env:
+  MAC_RUST_VERSION: "1.81"
+  FLUTTER_MACOS_ARM_VERSION: "3.44.9"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  PLUGIN_VERSION: "1.5.5-aigw.1"
+
+jobs:
+  bridge:
+    uses: ./.github/workflows/bridge.yml
+    with:
+      use-cache: true
+
+  build-mac-arm64:
+    needs: [bridge]
+    runs-on: macos-15
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build tools
+        run: |
+          brew install llvm gnu-sed
+          if ! command -v pkg-config &>/dev/null; then brew install pkg-config; fi
+          wget -q https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/macosx/nasm-2.16.03-macosx.zip
+          echo "0d29bcd8a5fc617333f4549c7c1f93d1866a4a0915c40359e0a8585bb1a5aa75  nasm-2.16.03-macosx.zip" | shasum -a 256 -c -
+          unzip -q nasm-2.16.03-macosx.zip
+          sudo cp nasm-2.16.03/nasm /usr/local/bin/nasm
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          flutter-version: ${{ env.FLUTTER_MACOS_ARM_VERSION }}
+
+      - name: Configure Flutter 3.44 patches
+        shell: bash
+        run: |
+          flutter config --no-enable-swift-package-manager
+          cd "$(dirname "$(which flutter)")"
+          sed -i '' -e 's/_setFramesEnabledState(false);/\/\/_setFramesEnabledState(false);/g' ../packages/flutter/lib/src/scheduler/binding.dart
+          cd "${{ github.workspace }}"
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          bash .github/patches/apply_flutter_3.44_source_patches.sh
+          cd flutter && flutter pub get --enforce-lockfile
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.MAC_RUST_VERSION }}
+          targets: aarch64-apple-darwin
+
+      - name: Download bridge artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: bridge-artifact-flutter-3.44
+          path: ./
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+
+      - name: Install vcpkg dependencies
+        run: |
+          $VCPKG_ROOT/vcpkg install --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Build macOS arm64 viewer plugin
+        shell: bash
+        env:
+          AIGW_RENDEZVOUS_SERVER: ${{ secrets.AIGW_RENDEZVOUS_SERVER }}
+          AIGW_RELAY_SERVER: ${{ secrets.AIGW_RELAY_SERVER }}
+          AIGW_RS_PUB_KEY: ${{ secrets.AIGW_RS_PUB_KEY }}
+          MACOSX_DEPLOYMENT_TARGET: "12.3"
+        run: |
+          export PATH="$(brew --prefix gnu-sed)/libexec/gnubin:$PATH"
+          sed -i -e "s/MACOSX_DEPLOYMENT_TARGET\=[0-9]*.[0-9]*/MACOSX_DEPLOYMENT_TARGET=12.3/" build.py
+          sed -i -e "s/platform :osx, '.*'/platform :osx, '12.3'/" flutter/macos/Podfile
+          sed -i -e "s/osx_minimum_system_version = \"[0-9]*.[0-9]*\"/osx_minimum_system_version = \"12.3\"/" Cargo.toml
+          sed -i -e "s/MACOSX_DEPLOYMENT_TARGET = [0-9]*.[0-9]*;/MACOSX_DEPLOYMENT_TARGET = 12.3;/" flutter/macos/Runner.xcodeproj/project.pbxproj
+          ./build.py --flutter --hwcodec --unix-file-copy-paste --screencapturekit
+          mkdir -p ./dist
+          APP_PATH=$(find flutter/build/macos/Build/Products/Release -maxdepth 1 -name '*.app' | head -n 1)
+          test -n "$APP_PATH"
+          rm -rf ./dist/AIGWViewer.app
+          cp -R "$APP_PATH" ./dist/AIGWViewer.app
+          codesign --force --deep --sign - ./dist/AIGWViewer.app
+          (cd ./dist && ditto -c -k --sequesterRsrc --keepParent AIGWViewer.app "aigw-viewer-${PLUGIN_VERSION}-mac-arm64.zip")
+          shasum -a 256 "./dist/aigw-viewer-${PLUGIN_VERSION}-mac-arm64.zip" > "./dist/aigw-viewer-${PLUGIN_VERSION}-mac-arm64.zip.sha256"
+          cat "./dist/aigw-viewer-${PLUGIN_VERSION}-mac-arm64.zip.sha256"
+          ls -lh ./dist
+
+      - name: Upload viewer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aigw-viewer-mac-arm64
+          path: |
+            ./dist/aigw-viewer-${{ env.PLUGIN_VERSION }}-mac-arm64.zip
+            ./dist/aigw-viewer-${{ env.PLUGIN_VERSION }}-mac-arm64.zip.sha256
+          if-no-files-found: error
