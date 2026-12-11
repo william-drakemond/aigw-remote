@@ -1,0 +1,63 @@
+name: Build AIGWRemote Headless Plugin (Linux x64)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - aigw-plugin
+    paths:
+      - '.github/workflows/build-linux-plugin.yml'
+
+env:
+  RUST_VERSION: "1.75"
+  PLUGIN_VERSION: "1.5.5-aigw.2"
+
+jobs:
+  build-linux-x64:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential clang libclang-dev llvm-dev cmake pkg-config nasm curl git \
+            libgtk-3-dev libxcb-randr0-dev libxdo-dev libxfixes-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libasound2-dev libpulse-dev libpam0g-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+            libvpx-dev libopus-dev libaom-dev libyuv-dev libturbojpeg0-dev \
+            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
+            libdrm-dev libgbm-dev libpipewire-0.3-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Build headless Linux x64 plugin
+        env:
+          AIGW_RENDEZVOUS_SERVER: ${{ secrets.AIGW_RENDEZVOUS_SERVER }}
+          AIGW_RELAY_SERVER: ${{ secrets.AIGW_RELAY_SERVER }}
+          AIGW_RS_PUB_KEY: ${{ secrets.AIGW_RS_PUB_KEY }}
+        run: |
+          python3 res/inline-sciter.py
+          cargo build --locked --features inline,linux-pkg-config,drm,drm-wake --release --bin rustdesk
+          mkdir -p ./dist
+          cp ./target/release/rustdesk "./dist/aigw-remote-${PLUGIN_VERSION}-linux-x64"
+          chmod +x "./dist/aigw-remote-${PLUGIN_VERSION}-linux-x64"
+          sha256sum "./dist/aigw-remote-${PLUGIN_VERSION}-linux-x64" > "./dist/aigw-remote-${PLUGIN_VERSION}-linux-x64.sha256"
+          cat "./dist/aigw-remote-${PLUGIN_VERSION}-linux-x64.sha256"
+          ls -lh ./dist
+
+      - name: Upload Linux plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aigw-remote-linux-x64
+          path: |
+            ./dist/aigw-remote-${{ env.PLUGIN_VERSION }}-linux-x64
+            ./dist/aigw-remote-${{ env.PLUGIN_VERSION }}-linux-x64.sha256
+          if-no-files-found: error
