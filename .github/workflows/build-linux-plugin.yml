@@ -10,6 +10,7 @@ on:
 
 env:
   RUST_VERSION: "1.75"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   PLUGIN_VERSION: "1.5.5-aigw.2"
 
 jobs:
@@ -25,11 +26,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            build-essential clang libclang-dev llvm-dev cmake pkg-config nasm curl git \
+            build-essential clang libclang-dev llvm-dev cmake ninja-build pkg-config nasm curl git zip unzip tar \
             libgtk-3-dev libxcb-randr0-dev libxdo-dev libxfixes-dev libxcb-shape0-dev libxcb-xfixes0-dev \
             libasound2-dev libpulse-dev libpam0g-dev libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
-            libvpx-dev libopus-dev libaom-dev libyuv-dev libturbojpeg0-dev \
-            libavcodec-dev libavformat-dev libavutil-dev libswscale-dev \
             libdrm-dev libgbm-dev libpipewire-0.3-dev
 
       - name: Install Rust toolchain
@@ -38,6 +37,15 @@ jobs:
           toolchain: ${{ env.RUST_VERSION }}
           targets: x86_64-unknown-linux-gnu
 
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+
+      - name: Install vcpkg dependencies
+        run: |
+          $VCPKG_ROOT/vcpkg install --triplet x64-linux --x-install-root="$VCPKG_ROOT/installed"
+
       - name: Build headless Linux x64 plugin
         env:
           AIGW_RENDEZVOUS_SERVER: ${{ secrets.AIGW_RENDEZVOUS_SERVER }}
@@ -45,7 +53,7 @@ jobs:
           AIGW_RS_PUB_KEY: ${{ secrets.AIGW_RS_PUB_KEY }}
         run: |
           python3 res/inline-sciter.py
-          cargo build --locked --features inline,linux-pkg-config,drm,drm-wake --release --bin rustdesk
+          cargo build --locked --features inline,drm,drm-wake --release --bin rustdesk
           mkdir -p ./dist
           cp ./target/release/rustdesk "./dist/aigw-remote-${PLUGIN_VERSION}-linux-x64"
           chmod +x "./dist/aigw-remote-${PLUGIN_VERSION}-linux-x64"
