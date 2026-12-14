@@ -1,0 +1,56 @@
+name: Build libdrmtap for AIGWRemote (Linux x64)
+
+# The headless Linux plugin is built with `drm`, which dlopens /usr/lib/rustdesk/libdrmtap.so.0 in
+# the root service. With that library present and `allow-drm-capture` on, GNOME/KDE Wayland hosts
+# are captured from KMS (and driven through uinput) without the xdg-desktop-portal screen picker.
+# The pin matches LIBDRMTAP_SHA_PINNED in build.py (libdrmtap v0.6.1); -Dhelper=disabled as there.
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - aigw-plugin
+    paths:
+      - '.github/workflows/build-libdrmtap.yml'
+
+env:
+  LIBDRMTAP_REPO: https://github.com/rustdesk-org/libdrmtap
+  LIBDRMTAP_SHA: 12600215d37ae66417a8dcef1e56c01ccf2933ac
+  ASSET: libdrmtap-0.6.1-linux-x64.so
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y meson ninja-build gcc pkg-config libdrm-dev libegl-dev libgles-dev libgbm-dev binutils
+
+      - name: Fetch pinned libdrmtap
+        run: |
+          git init -q src
+          git -C src remote add origin "$LIBDRMTAP_REPO"
+          git -C src fetch -q --depth 1 origin "$LIBDRMTAP_SHA"
+          git -C src checkout -q FETCH_HEAD
+          test "$(git -C src rev-parse HEAD)" = "$LIBDRMTAP_SHA"
+
+      - name: Build shared library
+        run: |
+          meson setup build src --buildtype=release -Dhelper=disabled
+          meson compile -C build drmtap:shared_library
+          so=$(ls build/libdrmtap.so.0.*[0-9])
+          test "$(echo "$so" | wc -l)" = 1
+          objdump -p "$so" | grep -E 'SONAME|NEEDED'
+          objdump -p "$so" | grep -q 'SONAME *libdrmtap.so.0'
+          strings "$so" | grep -q 'built with -Dhelper=disabled'
+          mkdir -p dist
+          cp "$so" "dist/$ASSET"
+          (cd dist && sha256sum "$ASSET" | tee "$ASSET.sha256")
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libdrmtap-linux-x64
+          path: dist/
+          if-no-files-found: error
