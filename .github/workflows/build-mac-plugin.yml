@@ -1,0 +1,77 @@
+name: Build AIGWRemote Headless Plugin (macOS)
+
+on:
+  workflow_dispatch:
+
+env:
+  MAC_RUST_VERSION: "1.81"
+  VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
+  PLUGIN_VERSION: "1.5.5-aigw.3"
+
+jobs:
+  build-mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+            triplet: arm64-osx
+          - arch: x64
+            runner: macos-15-intel
+            target: x86_64-apple-darwin
+            triplet: x64-osx
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install build tools
+        run: |
+          brew install llvm nasm
+          if ! command -v pkg-config &>/dev/null; then brew install pkg-config; fi
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: ${{ env.MAC_RUST_VERSION }}
+          targets: ${{ matrix.target }}
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitCommitId: ${{ env.VCPKG_COMMIT_ID }}
+
+      - name: Install vcpkg dependencies
+        run: |
+          $VCPKG_ROOT/vcpkg install --triplet ${{ matrix.triplet }} --x-install-root="$VCPKG_ROOT/installed"
+
+      - name: Build headless macOS plugin
+        env:
+          AIGW_RENDEZVOUS_SERVER: ${{ secrets.AIGW_RENDEZVOUS_SERVER }}
+          AIGW_RELAY_SERVER: ${{ secrets.AIGW_RELAY_SERVER }}
+          AIGW_RS_PUB_KEY: ${{ secrets.AIGW_RS_PUB_KEY }}
+          MACOSX_DEPLOYMENT_TARGET: "12.3"
+        run: |
+          python3 res/inline-sciter.py
+          cargo build --locked --features inline --release --target ${{ matrix.target }} --bin rustdesk
+          mkdir -p ./dist
+          OUT="./dist/aigw-remote-${PLUGIN_VERSION}-mac-${{ matrix.arch }}"
+          cp "./target/${{ matrix.target }}/release/rustdesk" "$OUT"
+          chmod +x "$OUT"
+          codesign --force --sign - "$OUT"
+          shasum -a 256 "$OUT" > "$OUT.sha256"
+          cat "$OUT.sha256"
+          ls -lh ./dist
+
+      - name: Upload plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aigw-remote-mac-${{ matrix.arch }}
+          path: |
+            ./dist/aigw-remote-${{ env.PLUGIN_VERSION }}-mac-${{ matrix.arch }}
+            ./dist/aigw-remote-${{ env.PLUGIN_VERSION }}-mac-${{ matrix.arch }}.sha256
+          if-no-files-found: error

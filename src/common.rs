@@ -2551,7 +2551,7 @@ fn apply_aigw_plugin_defaults() {
         ("allow-remote-config-modification", "N"),
         ("enable-file-transfer", "N"),
         ("enable-tunnel", "N"),
-        ("enable-audio", "N"),
+        ("enable-audio", "Y"),
         ("enable-clipboard", "Y"),
         ("enable-keyboard", "Y"),
         ("hide-tray", "Y"),

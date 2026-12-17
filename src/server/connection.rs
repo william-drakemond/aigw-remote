@@ -4262,7 +4262,14 @@ impl Connection<'_> {
                             NonZeroI64::new(request.req_timestamp)
                                 .unwrap_or(NonZeroI64::new(get_time()).unwrap()),
                         );
+                        // Headless AIGWRemote plugin: there is no --cm UI to accept the call, so it is
+                        // accepted automatically (owner decision 2026-12-17).
+                        #[cfg(not(feature = "flutter"))]
+                        {
+                            self.handle_voice_call(true).await;
+                        }
                         // Notify the connection manager.
+                        #[cfg(feature = "flutter")]
                         self.send_to_cm(Data::VoiceCallIncoming);
                     } else {
                         self.close_voice_call().await;
