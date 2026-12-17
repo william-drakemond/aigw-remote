@@ -2,6 +2,11 @@ name: Build AIGWRemote Headless Plugin (macOS)
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - aigw-plugin
+    paths:
+      - '.github/workflows/build-mac-plugin.yml'
 
 env:
   MAC_RUST_VERSION: "1.81"
